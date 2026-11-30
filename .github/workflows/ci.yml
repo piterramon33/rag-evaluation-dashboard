@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install with the judge SDK and the dashboard
+        run: pip install -e ".[dev,dashboard]"
+      - name: Test
+        run: pytest
+
+  core-install:
+    # The Claude SDK and Streamlit are optional extras: an offline evaluation must work without them.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install without extras
+        run: pip install -e .
+      - name: Offline smoke test
+        run: |
+          python -c "import importlib.util as u; assert u.find_spec('anthropic') is None and u.find_spec('streamlit') is None"
+          rageval validate
+          rageval run --quiet --limit 10 --label smoke

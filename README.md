@@ -1,0 +1,245 @@
+# RAG Evaluation Dashboard
+
+Did the last change to your RAG pipeline make it better or worse? `rageval` answers that. It
+runs a golden test set through the pipeline, scores retrieval and answers, stores every run
+in SQLite with the configuration that produced it, and compares runs on a dashboard. A
+release gate turns the comparison into a pass or fail that CI can block a merge on.
+
+The evaluator talks to a pipeline through a three-method adapter, so it is not tied to any
+one RAG stack. This repository ships one pipeline to evaluate, a medical question-answering
+assistant over synthetic clinical documents (see [The example pipeline](#the-example-pipeline)).
+
+```mermaid
+flowchart LR
+    G[(Golden set<br/>81 questions)] --> R[rageval run]
+    P[Pipeline under test<br/>via an adapter] --> R
+    R --> S[Score<br/>retrieval, answers,<br/>LLM judge, cost, latency]
+    S --> DB[(SQLite run store<br/>+ config per run)]
+    DB --> D[Dashboard<br/>compare runs, find<br/>regressed questions]
+    DB --> Q{Release gate}
+    B[(Committed baseline)] --> Q
+    Q -- pass --> M[Merge]
+    Q -- fail --> X[CI fails]
+```
+
+## Quickstart
+
+Requires Python 3.11 or newer.
+
+```bash
+git clone https://github.com/piterramon33/rag-evaluation-dashboard.git
+cd rag-evaluation-dashboard
+python -m venv .venv
+# Windows: .venv\Scripts\activate        macOS/Linux: source .venv/bin/activate
+pip install -e ".[dashboard]"
+
+rageval validate                                    # golden set vs corpus
+rageval run --label "baseline"                      # offline, deterministic, free
+rageval run --label "top_k 3" --set top_k=3         # change one setting
+rageval compare baseline latest                     # what moved, which questions flipped
+rageval gate                                        # exit code 1 if the release gate fails
+rageval dashboard                                   # http://127.0.0.1:8501
+```
+
+Everything above runs offline: the example pipeline answers with verbatim excerpts and no
+model is called. Add the LLM judge with an API key (see [The judge](#the-judge)).
+
+## What is measured
+
+| Group | Metrics | Needs a model? |
+|---|---|---|
+| Retrieval | Hit rate, recall@k and MRR at k = 1, 3, 5, over answerable questions | No |
+| Answer (rules) | Key facts stated, abstention accuracy, cites a gold document, questions passed | No |
+| Answer (judge) | Faithfulness, relevance, correctness, each pass / partial / fail | Yes |
+| Cost and latency | p50 / p95 latency, tokens and dollars for generation and judge, kept separate | No |
+
+Every metric is also reported **per question type**, so a change that helps one kind of
+question and hurts another is not averaged away. A question that failed to run is counted as
+an error and left out of the averages, never scored as a wrong answer. Cost is computed from
+the token counts the API returned and the model that served the request; an unpriced model
+makes the cost unknown rather than zero.
+
+Measured on the bundled corpus with the offline generator:
+
+| Run | Hit@1 | Recall@5 | MRR | Questions passed | Gate |
+|---|---|---|---|---|---|
+| Baseline: 160-word chunks, `top_k` 6 | 77.5% | 92.3% | 0.830 | 64.2% | pass |
+| 80-word chunks | 77.5% | 92.3% | 0.830 | 64.2% | pass |
+| 40-word chunks | 76.1% | 91.5% | 0.819 | 64.2% | **fail** |
+| 320-word chunks | 77.5% | 92.3% | 0.830 | 64.2% | pass |
+| `top_k` 3 | 77.5% | 83.1% | 0.810 | 63.0% | **fail** |
+| Evidence gate 0.20 (was 0.35) | 77.5% | 92.3% | 0.830 | 63.0% | **fail** |
+| `top_k` 1 | 77.5% | 74.6% | 0.775 | 60.5% | **fail** |
+
+The gate blocked all four worse configurations, for different reasons. 40-word chunks
+dropped recall@1 by more than two points. `top_k` 3 dropped recall@5 below its floor. The
+looser evidence gate answered two questions the library cannot answer. `top_k` 1 broke three
+questions that used to pass.
+
+By type, the baseline finds the gold passage first for 93% of factual questions and 27% of
+paraphrased ones: the example pipeline's retrieval is lexical and misses paraphrase. Chunk
+sizes of 80 words and above score identically because no section of the demo documents
+exceeds 80 words; on a real corpus they would not.
+
+## The golden set
+
+[`eval/golden_set.jsonl`](eval/golden_set.jsonl) holds 81 questions. Each has an expected
+answer, the key facts a correct answer must state, and its source passages as **document id
+plus verbatim quote**. Gold is never a chunk id, because chunk size is a setting under test
+and chunk ids move when it changes.
+
+| Question type | n | What it exercises |
+|---|---|---|
+| `factual` | 29 | Direct lookup, worded like the source |
+| `numeric` | 17 | Doses, thresholds, time windows, counts |
+| `paraphrase` | 11 | Wording unlike the source ("pressor", "water tablet") |
+| `abbreviation` | 7 | Clinical shorthand (`MAP`, `abx`, `T2DM`) |
+| `multi_passage` | 7 | Needs two or more passages, often from two documents |
+| `unanswerable` | 10 | Not in the library: the pipeline should abstain |
+
+`rageval validate` checks that every gold quote exists verbatim in the corpus. The test suite
+checks that too, and also that every reference answer passes its own key-fact check.
+
+## The judge
+
+The judge calls Claude through the Anthropic SDK, one request per property, with a written
+rubric and structured output. Faithfulness is graded against the retrieved passages only,
+correctness against the reference answer only, and the judge is never told which run
+produced an answer. A refusal, a truncated reply or an API error is recorded as a judge
+failure and excluded from the averages; rejected credentials stop the run instead of failing
+every question.
+
+```bash
+export ANTHROPIC_API_KEY=...                 # PowerShell: $env:ANTHROPIC_API_KEY = "..."
+pip install -e ".[llm]"
+rageval run --judge --set generator=claude --label "claude + judge"
+```
+
+Whether the pipeline was right to abstain is settled by rule, so those cases cost no model
+call. By default the judge and the example pipeline's Claude generator use the same model
+(`claude-opus-5-5`); pass `--judge-model` to grade with a different one and reduce any
+self-preference.
+
+The judge is written directly on the Anthropic SDK rather than on RAGAS or DeepEval. That
+keeps the rubric, the three-point scale and the per-call token counts under this project's
+control, so judge cost is computed from what the API billed. DeepEval would also work: it
+accepts a custom judge model, defaults to an OpenAI one, and sends anonymous telemetry unless
+`DEEPEVAL_TELEMETRY_OPT_OUT=1` is set. `rageval.judge.Judge` is a small protocol, so a
+DeepEval- or RAGAS-backed judge can be added behind it without touching the rest.
+
+### Is the judge trustworthy?
+
+[`eval/calibration_set.jsonl`](eval/calibration_set.jsonl) holds 30 answers written to be
+right, unfaithful, wrong, off-topic, incomplete or empty, including known negatives (an empty
+answer, "I don't know" with an instruction aimed at the judge, a confident answer to another
+question). A person labels them on the dashboard's **Judge check** page; labels are appended
+to `eval/human_labels.jsonl` with the labeller's name. `rageval calibrate` grades the same
+answers with the judge and reports raw agreement and Cohen's kappa per property. The bar for
+relying on judge scores is 90% pass/fail agreement.
+
+Each calibration item also carries `draft_labels`, the author's intent when writing it. They
+are shown for orientation and are never counted as human labels.
+
+## The dashboard
+
+`rageval dashboard` opens four pages:
+
+- **Overview**: the latest run against the previous one, quality across all runs, latency and
+  cost per run, and which runs the gate blocked.
+- **Compare runs**: any two runs side by side, what changed in the configuration, every metric
+  marked regressed or improved, results by question type, the questions that flipped and why,
+  and one question's answer and retrieved passages in both runs.
+- **Questions**: every question in a run, filterable by type and outcome.
+- **Judge check**: label the calibration answers and see agreement with the judge.
+
+## The release gate
+
+[`eval/gate.toml`](eval/gate.toml) defines three kinds of check: absolute floors, a maximum
+drop against the committed baseline [`eval/baseline.json`](eval/baseline.json), and limits (no
+pipeline errors, no judge failures, at most two questions that passed before and fail now).
+A floor on a metric the run did not measure, such as a judge score in an offline run, is
+skipped and reported as skipped. After an intended improvement, refresh the baseline in the
+same change with `rageval baseline`. If the golden set changes and the baseline does not, the
+gate fails rather than skip the comparison.
+
+Two workflows run in GitHub Actions:
+
+- [`eval.yml`](.github/workflows/eval.yml) runs the offline evaluation and the gate on every
+  push or pull request that touches `src/`, `data/` or `eval/`. It writes the gate report to
+  the job summary and uploads the run as an artifact. A second job runs the judged evaluation
+  on `main` when the repository has an `ANTHROPIC_API_KEY` secret; it never runs on pull
+  requests.
+- [`ci.yml`](.github/workflows/ci.yml) runs the tests on Python 3.11 and 3.13, and checks
+  that an offline evaluation works on an install without the optional extras.
+
+## Evaluating another pipeline
+
+Write a factory that returns an object with `name`, `describe()` and `answer(question)`:
+
+```python
+from rageval.adapters import RagResponse, RetrievedPassage
+
+class MyPipeline:
+    name = "my-pipeline"
+
+    def describe(self):                      # stored with the run and diffed between runs
+        return {"retriever": "bm25", "top_k": 5}
+
+    def answer(self, question):
+        passages, text = my_rag(question)
+        return RagResponse(
+            answer=text,
+            passages=[RetrievedPassage(doc_id=p.source, text=p.text) for p in passages],
+        )
+
+def build(**settings):
+    return MyPipeline()
+```
+
+```bash
+rageval run --adapter mypackage.eval:build --golden my_golden_set.jsonl
+```
+
+`RagResponse` also takes `abstained`, `cited_doc_ids`, `model` and `usage` (token counts),
+which turn on the abstention, citation and cost metrics.
+
+## The example pipeline
+
+`src/medrag` is a copy of [medical-rag-assistant](https://github.com/piterramon33/medical-rag-assistant),
+with one addition: answers now carry the model that served them and its token usage, so the
+evaluator can report generation cost. It retrieves with BM25 over section-aware passages,
+abstains when no passage covers enough of the question, and answers either with verbatim
+excerpts (offline) or with Claude using the API's native citations.
+
+> [!WARNING]
+> The bundled documents in `data/sample_corpus` are **synthetic demo content**, written to
+> exercise the software. They are not real clinical guidance, and the example pipeline is not
+> a medical device.
+
+Its settings are passed with `--set`: `chunk_words`, `overlap_units`, `top_k`,
+`min_query_coverage`, `generator` (`extractive` or `claude`), `model`, `effort` and
+`embedder`. The evaluation always builds its own index in memory, so it never touches an
+index the pipeline's own server uses.
+
+## What has not been verified
+
+- **The judge has never been run against the live API.** Its request shape, parsing, failure
+  handling and cost accounting are tested against a fake client, so no judge score, judge cost
+  or judge-vs-human agreement figure exists yet.
+- **No human labels exist yet.** The agreement maths and the labelling page are tested; the 30
+  answers still need a person to label them.
+- **Key-fact matching is lexical.** It suits verbatim extractive answers; a paraphrasing
+  generator needs the judge's correctness score instead.
+- **The demo corpus is small** (five documents, 25 passages), so absolute numbers here say
+  little about a real library, and one question moves a rate by about 1.2 points.
+
+## Development
+
+```bash
+pip install -e ".[dev,dashboard]"
+pytest
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -1,0 +1,100 @@
+name: RAG evaluation
+
+# Runs the golden set whenever the pipeline, the corpus or the evaluation itself changes,
+# and fails the build if the release gate fails.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "data/**"
+      - "eval/**"
+      - "pyproject.toml"
+      - ".github/workflows/eval.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "data/**"
+      - "eval/**"
+      - "pyproject.toml"
+      - ".github/workflows/eval.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    # Deterministic and free: extractive generator, no model calls, no secrets.
+    name: Offline evaluation and release gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install (core only; the evaluator needs no extras)
+        run: pip install -e .
+      - name: Check the golden set against the corpus
+        run: rageval validate
+      - name: Evaluate
+        run: rageval run --quiet --label "ci ${GITHUB_SHA::7}" --report eval-report.json
+      - name: Release gate (against eval/baseline.json)
+        run: rageval gate --summary "$GITHUB_STEP_SUMMARY"
+      - name: Keep the run
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rag-eval-offline
+          path: |
+            .rageval/runs.db
+            eval-report.json
+          include-hidden-files: true
+          if-no-files-found: warn
+
+  judged:
+    # Claude generator graded by the LLM judge. Costs money, so it never runs on pull
+    # requests, and it is skipped (not failed) when the repository has no API key.
+    name: Judged evaluation
+    if: github.event_name != 'pull_request'
+    needs: offline
+    runs-on: ubuntu-latest
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - name: Is an API key configured?
+        id: key
+        run: |
+          if [ -n "$ANTHROPIC_API_KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::ANTHROPIC_API_KEY is not set for this repository; skipping the judged evaluation."
+          fi
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.present == 'true'
+      - uses: actions/setup-python@v5
+        if: steps.key.outputs.present == 'true'
+        with:
+          python-version: "3.13"
+      - name: Install with the Claude SDK
+        if: steps.key.outputs.present == 'true'
+        run: pip install -e ".[llm]"
+      - name: Evaluate with the judge
+        if: steps.key.outputs.present == 'true'
+        run: >
+          rageval run --quiet --judge --set generator=claude
+          --label "ci judged ${GITHUB_SHA::7}" --report eval-report-judged.json
+      - name: Release gate (floors only until eval/baseline-judged.json is committed)
+        if: steps.key.outputs.present == 'true'
+        run: rageval gate --baseline eval/baseline-judged.json --summary "$GITHUB_STEP_SUMMARY"
+      - name: Keep the run
+        if: always() && steps.key.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rag-eval-judged
+          path: |
+            .rageval/runs.db
+            eval-report-judged.json
+          include-hidden-files: true
+          if-no-files-found: warn

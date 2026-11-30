@@ -1,0 +1,47 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "rag-evaluation-dashboard"
+version = "0.1.0"
+description = "Evaluate any RAG pipeline: a golden test set, retrieval and answer scoring with an LLM judge, a run-comparison dashboard and a release gate for CI."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [{ name = "piterramon33" }]
+keywords = ["rag", "evaluation", "llm-as-a-judge", "regression-testing", "retrieval", "streamlit"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Testing",
+]
+# The evaluator itself needs only pydantic; the rest is the bundled example pipeline (medrag).
+dependencies = [
+    "pydantic>=2.7",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "pypdf>=5.0",
+]
+
+[project.optional-dependencies]
+# The LLM judge, and Claude answer synthesis in the example pipeline.
+llm = ["anthropic>=2.14"]
+# The comparison dashboard (`rageval dashboard`).
+dashboard = ["streamlit>=1.50", "pandas>=2.2", "altair>=5.4"]
+# Local dense embeddings for the example pipeline (needs an onnxruntime wheel for your Python).
+dense = ["fastembed>=0.8"]
+dev = ["pytest>=8.0", "httpx>=0.27", "anthropic>=2.14"]
+
+[project.scripts]
+rageval = "rageval.cli:main"
+medrag = "medrag.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/rageval", "src/medrag"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

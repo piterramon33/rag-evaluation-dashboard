@@ -1,0 +1,39 @@
+# Release gate for `rageval gate`. A run must clear every check below to pass.
+#
+# The floors were set a few points under the first measured run of the offline pipeline
+# (chunk_words=160, top_k=6, extractive). They are ratchets, not targets: raise them when
+# the pipeline improves, and never lower one to get a change through.
+
+# Metrics that must be measured: a missing value fails the gate instead of being skipped.
+# Add "judge.faithfulness" here once the judged evaluation runs on every release.
+require = []
+
+# A metric must not fall below this value, whatever the baseline was.
+# A floor on a metric the run did not measure (a judge score in an offline run) is skipped.
+[floors]
+"retrieval.hit@5" = 0.90
+"retrieval.recall@5" = 0.88
+"retrieval.mrr" = 0.80
+"answer.pass_rate" = 0.60
+"answer.abstention_accuracy" = 0.75
+"judge.faithfulness" = 0.90
+"judge.correctness" = 0.70
+
+# A metric must not fall more than this far (absolute) below the committed baseline,
+# eval/baseline.json. `default` applies to every rate metric not listed.
+[max_drop]
+default = 0.02
+
+# Optional upper bounds, for example on what one judged run may cost.
+[ceilings]
+"cost.total_usd" = 10.0
+
+[limits]
+# Questions that failed to run at all. An infrastructure failure is never averaged in as a
+# wrong answer, so it has to be caught here.
+max_errors = 0
+# Judge calls that were refused, cut off or errored.
+max_judge_failures = 0
+# Questions that passed in the baseline and fail now. The offline pipeline is deterministic,
+# so every such flip is a real change in behaviour on that question.
+max_regressed_questions = 2

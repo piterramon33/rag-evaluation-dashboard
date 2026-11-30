@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+
+# Built indexes and embedding caches (rebuild with `medrag ingest`)
+.medrag/
+
+# Evaluation run store (the committed baseline lives in eval/baseline.json)
+.rageval/
+
+# Editor and tool state
+.claude/
+.idea/
+.vscode/
+.DS_Store
