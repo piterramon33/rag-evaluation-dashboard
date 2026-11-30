@@ -185,9 +185,14 @@ class Store:
             )
 
     def list_runs(self) -> list[dict[str, Any]]:
-        """Every run, oldest first."""
+        """Every run, oldest first.
+
+        Ordered by insertion (SQLite's rowid), not by ``created_at``: timestamps have
+        one-second resolution, and two runs started in the same second (common in CI)
+        would otherwise sort by the random suffix of their ids.
+        """
         with closing(self._connect()) as connection:
-            rows = connection.execute("SELECT * FROM runs ORDER BY created_at, run_id").fetchall()
+            rows = connection.execute("SELECT * FROM runs ORDER BY rowid").fetchall()
         return [_decode(row) for row in rows]
 
     def get_run(self, reference: str = "latest") -> dict[str, Any]:
@@ -236,9 +241,9 @@ class Store:
     def latest_calibration(self) -> list[dict[str, Any]]:
         """The judge's verdicts from the most recent calibration pass (empty if none ran)."""
         with closing(self._connect()) as connection:
+            # Most recently written row, by insertion order (see ``list_runs``).
             latest = connection.execute(
-                "SELECT calibration_id FROM calibration ORDER BY created_at DESC,"
-                " calibration_id DESC LIMIT 1"
+                "SELECT calibration_id FROM calibration ORDER BY rowid DESC LIMIT 1"
             ).fetchone()
             if latest is None:
                 return []

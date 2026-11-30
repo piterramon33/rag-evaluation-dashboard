@@ -82,6 +82,25 @@ def test_runs_are_found_by_id_label_and_position(store, baseline_run, degraded_r
         store.get_run("no-such-run")
 
 
+def test_latest_is_the_last_run_created_even_within_the_same_second(tmp_path, monkeypatch):
+    # On a fast CI runner several runs start in the same second. Their ids then share a
+    # timestamp and differ only in a random suffix, which must not decide the order.
+    import rageval.store as store_module
+
+    suffixes = iter(["ffff", "0000", "8888"])
+    monkeypatch.setattr(store_module.secrets, "token_hex", lambda _: next(suffixes))
+    store = Store(tmp_path / "runs.db")
+    created = []
+    for label in ("first", "second", "third"):
+        run_id = store.create_run(label=label, adapter="x", config={}, golden_hash="h",
+                                  golden_count=0, judge=None, git_sha=None)
+        store.finish_run(run_id, aggregates={}, by_type={}, duration_s=0.0)
+        created.append(run_id)
+    assert [run["run_id"] for run in store.list_runs()] == created
+    assert store.get_run("latest")["label"] == "third"
+    assert store.get_run("latest~2")["label"] == "first"
+
+
 def test_comparison_names_the_regressed_metrics_questions_and_setting(
     store, baseline_run, degraded_run
 ):
