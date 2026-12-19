@@ -262,3 +262,11 @@ def test_cli_run_baseline_gate_round_trip(tmp_path, capsys):
     assert exit_info.value.code == 1
     assert "Release gate: FAILED" in (tmp_path / "summary.md").read_text(encoding="utf-8")
     assert Store(db).get_run("worse")["gate"]["passed"] is False
+
+
+def test_medrag_adapter_passes_the_generator_s_source_description_to_the_judge():
+    response = MedragAdapter(corpus=CORPUS).answer("Which vasopressor is first-line in septic shock?")
+    top = response.passages[0]
+    assert top.doc_id == "sepsis-initial-management-protocol"
+    assert top.source.startswith("Adult Sepsis Initial Management Protocol")
+    assert "Year: 2025" in top.source and "Synthetic demo document" in top.source

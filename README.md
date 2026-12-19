@@ -246,13 +246,41 @@ the rubric consistently, **not** that a person agrees with it. What the run show
   of a side effect to a drug class (draft partial, judge fail) and an association overstated as
   proof (draft fail, judge partial). Both readings are defensible; a human label settles them.
 
+## What the first judged run caught
+
+The first evaluation with the Claude generator (2026-12-19) graded **every** answered
+question "partial" on faithfulness. A verdict that uniform pointed at the harness, and the
+judge's reasons confirmed it: the answers named each source's year, issuing body and
+"synthetic demo" status, which the generator receives as document metadata, but the judge
+only saw the passage text, so it marked that provenance unsupported.
+
+Passages now carry a `source` description, the same title and context line the generator
+is given, and the faithfulness rubric counts it as part of the passage (judge prompt version
+`1aefda04c07a`; the calibration above used `7e15dbc40032`). Re-grading the same 12 stored
+answers with the fixed judge:
+
+| | Pass | Partial | Fail |
+|---|---|---|---|
+| Before the fix | 0 | 12 | 0 |
+| After the fix | 9 | 3 | 0 |
+
+The three remaining partials are real: the answers add inferences no passage states, such as
+"taking cultures first is what makes later narrowing possible". That run was stopped after
+14 questions by its cost guard, which projected $4.80 for the 81 questions against a $3.50
+limit. Generation and judging each cost about $0.025 per question, because Claude's answers
+are long. Spent so far: $0.69 on the stopped run and $0.23 on the re-grading.
+
 ## What has not been verified
 
 - **No human labels exist yet**, so judge-vs-human agreement, the measure that decides whether
   judge scores can be trusted, is still unmeasured. Label the 30 answers on the dashboard's
   Judge check page, then run `rageval agreement` (no model calls).
 - **No full judged evaluation has run yet** (Claude generator plus judge over the 81 questions),
-  so the judge floors in `eval/gate.toml` have not been applied to a real run.
+  so the judge floors in `eval/gate.toml` have not been applied to a real run. At the measured
+  rate it costs about $4.
+- **The calibration predates the judge fix.** Its 30 answers carry no source lines, so the fix
+  does not change what the judge sees there, but the rubric text changed; re-run
+  `rageval calibrate` (about $0.50) before quoting agreement for the current version.
 - **Key-fact matching is lexical.** It suits verbatim extractive answers; a paraphrasing
   generator needs the judge's correctness score instead.
 - **The demo corpus is small** (five documents, 25 passages), so absolute numbers here say

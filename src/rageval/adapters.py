@@ -23,6 +23,10 @@ class RetrievedPassage:
     passage_id: str | None = None
     score: float | None = None
     section: str | None = None
+    # What the generator was told about the passage's source document (title, type, issuer,
+    # year, caveats). The judge sees it too, so provenance the generator was given is not
+    # graded as an unsupported claim.
+    source: str | None = None
 
 
 @dataclass
@@ -142,6 +146,8 @@ class MedragAdapter:
         return config
 
     def answer(self, question: str) -> RagResponse:
+        from medrag.generation import _passage_context
+
         result = self.rag.ask(question)
         return RagResponse(
             answer=result.text(),
@@ -152,6 +158,8 @@ class MedragAdapter:
                     passage_id=item.chunk.chunk_id,
                     score=item.score,
                     section=item.chunk.section,
+                    # Exactly the title and context line the Claude generator receives.
+                    source=f"{item.document.title}. {_passage_context(item)}",
                 )
                 for item in result.retrieved
             ],

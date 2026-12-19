@@ -49,7 +49,9 @@ Property: faithfulness. Is every factual claim in the answer supported by the re
 
 Judge against the passages only. A claim you know to be true from elsewhere is still unsupported \
 if the passages do not state or directly entail it, and whether the answer is a good reply to the \
-question is not what you are grading here.
+question is not what you are grading here. A passage's <source> line (the document's title, \
+type, issuing body, year and any caveat) is part of the passage: a claim about a source's \
+provenance that the <source> line states is supported.
 
 - pass: every factual claim is stated in, or directly entailed by, the passages. An answer that \
 only says the passages do not contain the information makes no unsupported claim and passes.
@@ -190,9 +192,11 @@ def build_prompt(
             if isinstance(passage, str):
                 rendered.append(f'<passage index="{number}">\n{passage.strip()}\n</passage>')
             else:
+                source = getattr(passage, "source", None)
+                source_line = f"<source>{source.strip()}</source>\n" if source else ""
                 rendered.append(
                     f'<passage index="{number}" document="{passage.doc_id}">\n'
-                    f"{passage.text.strip()}\n</passage>"
+                    f"{source_line}{passage.text.strip()}\n</passage>"
                 )
         parts.append(_wrap("passages", "\n".join(rendered) or "(no passages were retrieved)"))
     if metric == "correctness":

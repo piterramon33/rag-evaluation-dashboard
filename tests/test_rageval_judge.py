@@ -183,3 +183,16 @@ def test_prompt_version_is_stable_and_recorded_with_the_run():
         "prompt_version": JUDGE_PROMPT_VERSION, "fallbacks": True,
     }
     assert len(JUDGE_PROMPT_VERSION) == 12
+
+
+def test_faithfulness_sees_the_source_description_the_generator_was_given():
+    # Without it, a correct "according to the 2025 hospital protocol" reads as unsupported.
+    passage = RetrievedPassage(
+        doc_id="sepsis", text="Norepinephrine is the first-line vasopressor.",
+        source="Adult Sepsis Protocol. Type: protocol; Year: 2025",
+    )
+    prompt = build_prompt("faithfulness", QUESTION, "Answer.", [passage], None)
+    assert "<source>Adult Sepsis Protocol. Type: protocol; Year: 2025</source>" in prompt
+    assert prompt.index("<source>") < prompt.index("Norepinephrine")
+    # A passage without a source description renders as before.
+    assert "<source>" not in build_prompt("faithfulness", QUESTION, "Answer.", PASSAGES, None)
