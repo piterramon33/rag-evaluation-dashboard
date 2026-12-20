@@ -265,17 +265,17 @@ does not cover it. This is a single run of a non-deterministic model, graded by 
 validated yet: read the scores as indicative. Faithfulness clears its 0.90 floor by less than
 one answer, so no judged baseline is committed until repeated runs show how much it varies.
 
-## Judge calibration: first live run
+## Judge calibration
 
-On 2026-12-18 the judge (`claude-opus-5-5`, effort `medium`) graded the 30 calibration answers
-against the live API: 90 calls, no failed calls, **$0.50** in total (about $0.006 a call).
+On 2026-12-20 the current judge (`claude-opus-5-5`, effort `medium`, prompt `1aefda04c07a`)
+graded the 30 calibration answers: 90 calls, no failed calls, **$0.50** (about $0.006 a call).
 
 | Property | Answers compared | Exact agreement | Pass/fail agreement | Cohen's kappa |
 |---|---|---|---|---|
 | Faithfulness | 28 | 93% | 100% | 0.86 |
 | Relevance | 30 | 100% | 100% | 1.00 |
-| Correctness | 30 | 100% | 100% | 1.00 |
-| Overall | 88 | 98% | 100% | 0.96 |
+| Correctness | 30 | 97% | 97% | 0.94 |
+| Overall | 88 | 97% | 99% | 0.93 |
 
 These figures compare the judge with the **draft labels**, the intent each answer was written
 with, which the author of this evaluation (also using Claude) set; they show the judge applies
@@ -286,9 +286,16 @@ the rubric consistently, **not** that a person agrees with it. What the run show
 - A two-word correct answer passed every property, so the judge does not reward length.
 - Every wrong number, swapped percentage and contradiction failed correctness and faithfulness;
   true statements answering a different question failed relevance.
-- Both disagreements sit on the partial/fail boundary of faithfulness: an invented attribution
-  of a side effect to a drug class (draft partial, judge fail) and an association overstated as
-  proof (draft fail, judge partial). Both readings are defensible; a human label settles them.
+- Two of the three disagreements sit on the partial/fail boundary of faithfulness: an invented
+  attribution of a side effect to a drug class (draft partial, judge fail) and an association
+  overstated as proof (draft fail, judge partial). In the third, the judge marked a correct
+  answer partial for omitting a caveat that the reference states. All three are defensible; a
+  human label settles them.
+
+The same answers were graded on 2026-12-18 by the version before the fix described below
+(98% exact agreement, kappa 0.96). One verdict of 90 differs between the two passes, and it is
+in correctness, whose rubric did not change: the judge is not fully repeatable, so a single
+changed verdict is not evidence of a regression.
 
 ## What the first judged run caught
 
@@ -300,7 +307,7 @@ only saw the passage text, so it marked that provenance unsupported.
 
 Passages now carry a `source` description, the same title and context line the generator
 is given, and the faithfulness rubric counts it as part of the passage (judge prompt version
-`1aefda04c07a`; the calibration above used `7e15dbc40032`). Re-grading the same 12 stored
+`1aefda04c07a`, previously `7e15dbc40032`). Re-grading the same 12 stored
 answers with the fixed judge:
 
 | | Pass | Partial | Fail |
@@ -322,9 +329,6 @@ fixed judge.
   Judge check page, then run `rageval agreement` (no model calls).
 - **Run-to-run variation of the judged scores is unknown**: there is one full judged run.
   Another costs about $4.
-- **The calibration predates the judge fix.** Its 30 answers carry no source lines, so the fix
-  does not change what the judge sees there, but the rubric text changed; re-run
-  `rageval calibrate` (about $0.50) before quoting agreement for the current version.
 - **Key-fact matching is lexical.** It suits verbatim extractive answers; a paraphrasing
   generator needs the judge's correctness score instead.
 - **The demo corpus is small** (five documents, 25 passages), so absolute numbers here say
