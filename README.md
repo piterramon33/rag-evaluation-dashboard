@@ -221,6 +221,50 @@ Its settings are passed with `--set`: `chunk_words`, `overlap_units`, `top_k`,
 `embedder`. The evaluation always builds its own index in memory, so it never touches an
 index the pipeline's own server uses.
 
+## Full judged run: Claude against the offline baseline
+
+On 2026-12-19 Claude (`claude-opus-5-5`, effort `high`) answered all 81 questions and the
+judge (same model, effort `medium`) graded them: no failed questions, no failed judge calls,
+**$3.91** ($1.84 answering, $2.07 judging).
+
+| | Offline excerpts | Claude |
+|---|---|---|
+| Questions passed (rule-based) | 64.2% | **88.9%** |
+| Key facts stated | 65.8% | **88.0%** |
+| Unanswerable questions refused | 6 of 10 | **10 of 10** |
+| Answerable questions answered | 81.7% | **88.7%** |
+| Faithfulness / relevance / correctness (judge) | not judged | 0.913 / 0.960 / 0.895 |
+| Cost per run | $0 | $3.91 |
+
+Retrieval is identical in both, so the whole difference comes from generation: 20 questions
+fixed, none broken. The run passes every check of the release gate, judge floors included.
+Claude's answers took a median of 7.2 s, measured over a slow connection.
+
+**All nine remaining failures start before the model.** Seven are paraphrases:
+
+- **Six were stopped by the evidence gate** and never reached Claude, because the question
+  shares too few words with the source ("pressor" for vasopressor, "water tablet" for
+  diuretic). In four of the six, the right passage had been retrieved.
+- **Three lacked the gold passage.** In two, Claude said correctly that the passages it was
+  given do not contain the answer. In the third it gave half the answer; the passage with the
+  missing figure was not retrieved.
+
+By type, paraphrases pass 36% of the time and every other type 86% or more. So the next things
+to test are dense retrieval and a looser evidence gate, not a different model or prompt. The
+gate matters less with Claude than offline: the four unanswerable questions that got past it
+were all refused by Claude itself.
+
+**What only the judge saw.** The rules passed an answer saying the general blood pressure
+target "is lower than in older adults", when the guideline only says to individualize it there.
+The judge failed it on faithfulness. It also marked nine answers partial for small unsupported
+inferences and five for burying the reply in material nobody asked for.
+
+Judge scores average pass = 1, partial = 0.5 and fail = 0. An unanswered question has no
+faithfulness or relevance score; its correctness is set by rule, a pass only when the library
+does not cover it. This is a single run of a non-deterministic model, graded by a judge no person has
+validated yet: read the scores as indicative. Faithfulness clears its 0.90 floor by less than
+one answer, so no judged baseline is committed until repeated runs show how much it varies.
+
 ## Judge calibration: first live run
 
 On 2026-12-18 the judge (`claude-opus-5-5`, effort `medium`) graded the 30 calibration answers
@@ -268,16 +312,16 @@ The three remaining partials are real: the answers add inferences no passage sta
 "taking cultures first is what makes later narrowing possible". That run was stopped after
 14 questions by its cost guard, which projected $4.80 for the 81 questions against a $3.50
 limit. Generation and judging each cost about $0.025 per question, because Claude's answers
-are long. Spent so far: $0.69 on the stopped run and $0.23 on the re-grading.
+are long. The stopped run cost $0.69 and the re-grading $0.23; the full run above used the
+fixed judge.
 
 ## What has not been verified
 
 - **No human labels exist yet**, so judge-vs-human agreement, the measure that decides whether
   judge scores can be trusted, is still unmeasured. Label the 30 answers on the dashboard's
   Judge check page, then run `rageval agreement` (no model calls).
-- **No full judged evaluation has run yet** (Claude generator plus judge over the 81 questions),
-  so the judge floors in `eval/gate.toml` have not been applied to a real run. At the measured
-  rate it costs about $4.
+- **Run-to-run variation of the judged scores is unknown**: there is one full judged run.
+  Another costs about $4.
 - **The calibration predates the judge fix.** Its 30 answers carry no source lines, so the fix
   does not change what the judge sees there, but the rubric text changed; re-run
   `rageval calibrate` (about $0.50) before quoting agreement for the current version.
