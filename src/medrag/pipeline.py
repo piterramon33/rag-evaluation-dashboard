@@ -202,7 +202,10 @@ def build_embedder(kind: str | None = None) -> Embedder | None:
     if kind in {"none", "off"}:
         return None
     if kind == "fastembed":
-        return FastEmbedEmbedder(os.environ.get("MEDRAG_EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5"))
+        return FastEmbedEmbedder(
+            os.environ.get("MEDRAG_EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5"),
+            os.environ.get("MEDRAG_EMBEDDING_PATH") or None,
+        )
     raise ValueError(f"Unknown embedder '{kind}'. Use none or fastembed.")
 
 

@@ -67,7 +67,7 @@ def _table(headers: list[str], rows: list[list[str]]) -> str:
 
 
 def _config_summary(config: dict[str, Any]) -> str:
-    hidden = {"corpus", "index_hash", "documents", "chunks", "overlap_units", "embedder"}
+    hidden = {"corpus", "index_hash", "documents", "chunks", "overlap_units"}
     return ", ".join(f"{k}={v}" for k, v in config.items() if k not in hidden)
 
 

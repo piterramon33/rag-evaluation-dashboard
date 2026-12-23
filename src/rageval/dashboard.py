@@ -109,7 +109,7 @@ def results(run: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def config_text(config: dict[str, Any]) -> str:
-    hidden = {"corpus", "index_hash", "documents", "overlap_units", "embedder", "prompt_version"}
+    hidden = {"corpus", "index_hash", "documents", "overlap_units", "prompt_version"}
     return ", ".join(f"{key}={value}" for key, value in config.items() if key not in hidden)
 
 

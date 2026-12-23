@@ -217,8 +217,10 @@ excerpts (offline) or with Claude using the API's native citations.
 > a medical device.
 
 Its settings are passed with `--set`: `chunk_words`, `overlap_units`, `top_k`,
-`min_query_coverage`, `generator` (`extractive` or `claude`), `model`, `effort` and
-`embedder`. The evaluation always builds its own index in memory, so it never touches an
+`min_query_coverage`, `generator` (`extractive` or `claude`), `model`, `effort`,
+`embedder` (`none` or `fastembed`) and `min_dense_similarity`. The embedding model is chosen
+with `MEDRAG_EMBEDDING_MODEL` and, to load it from disk, `MEDRAG_EMBEDDING_PATH`; the run
+records which model it used. The evaluation always builds its own index in memory, so it never touches an
 index the pipeline's own server uses.
 
 ## Full judged run: Claude against the offline baseline
@@ -250,7 +252,8 @@ Claude's answers took a median of 7.2 s, measured over a slow connection.
   missing figure was not retrieved.
 
 By type, paraphrases pass 36% of the time and every other type 86% or more. So the next things
-to test are dense retrieval and a looser evidence gate, not a different model or prompt. The
+to test were retrieval and the evidence gate, not a different model or prompt (dense
+retrieval was tried; see below). The
 gate matters less with Claude than offline: the four unanswerable questions that got past it
 were all refused by Claude itself.
 
@@ -264,6 +267,41 @@ faithfulness or relevance score; its correctness is set by rule, a pass only whe
 does not cover it. This is a single run of a non-deterministic model, graded by a judge no person has
 validated yet: read the scores as indicative. Faithfulness clears its 0.90 floor by less than
 one answer, so no judged baseline is committed until repeated runs show how much it varies.
+
+## Trying the fix: dense retrieval made it worse
+
+The obvious response to the paraphrase failures above is semantic search. On 2026-12-23
+the offline pipeline was run with local dense embeddings (`all-MiniLM-L6-v2`, fused with
+BM25 by reciprocal rank) at three similarity thresholds for the evidence gate. It cost
+nothing and the release gate **blocked it**:
+
+| | BM25 only | BM25 + dense |
+|---|---|---|
+| Hit rate @1 | 77.5% | 69.0% |
+| Recall @5 | 92.3% | 89.4% |
+| MRR | 0.830 | 0.773 |
+| Paraphrase hit @1 / recall @5 | 27% / 64% | 27% / 55% |
+| Multi-passage hit @1 | 86% | 57% |
+| Unanswerable questions refused | 6 of 10 | 5 of 10 |
+| Questions passed | 64.2% | 64.2% |
+
+It did not fix what it was meant to fix, and it broke what worked: fusing in the dense
+ranking pushed the gold passage down for 10 questions and up for 7. The dense evidence
+gate recovered one paraphrase and let one unanswerable question through. Thresholds of
+0.6, 0.7 and 0.8 gave identical retrieval.
+
+This is one small general-purpose model on a 25-passage corpus, with fusion weights left
+at their defaults, so it says little about dense retrieval in general. It does show why
+the gate exists: the change looked like an improvement and measured as a regression.
+
+To reproduce it without downloading a model, point the pipeline at a local copy:
+
+```bash
+export MEDRAG_EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+export MEDRAG_EMBEDDING_PATH=/path/to/all-MiniLM-L6-v2/onnx   # a folder holding model.onnx
+pip install -e ".[dense]"
+rageval sweep --set embedder=fastembed --grid min_dense_similarity=0.6,0.7,0.8
+```
 
 ## Judge calibration
 

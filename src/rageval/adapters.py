@@ -61,6 +61,9 @@ MEDRAG_DEFAULTS: dict[str, Any] = {
     "overlap_units": 1,
     "top_k": 6,
     "min_query_coverage": 0.35,
+    # The evidence gate also lets a question through when a passage is this similar to it
+    # by embedding. Only used with an embedder; the right value depends on the model.
+    "min_dense_similarity": 0.6,
     "generator": "extractive",
     "model": "claude-opus-5-5",
     "effort": "high",
@@ -88,6 +91,7 @@ class MedragAdapter:
         for key in ("chunk_words", "overlap_units", "top_k"):
             self.config[key] = int(self.config[key])
         self.config["min_query_coverage"] = float(self.config["min_query_coverage"])
+        self.config["min_dense_similarity"] = float(self.config["min_dense_similarity"])
 
         from medrag import CorpusIndex, MedicalRAG
         from medrag.generation import SYSTEM_PROMPT, ClaudeGenerator, ExtractiveGenerator
@@ -124,8 +128,13 @@ class MedragAdapter:
             embedder=build_embedder(self.config["embedder"]),
             top_k=self.config["top_k"],
             min_query_coverage=self.config["min_query_coverage"],
+            min_dense_similarity=self.config["min_dense_similarity"],
             fallback_to_extractive=False,
         )
+        dense = self.rag.retriever.dense
+        # Which embedding model ran is part of the configuration, even when it was chosen
+        # by environment variable, so two runs with different models never look identical.
+        self._embedding_model = dense.embedder.name if dense is not None else None
         digest = hashlib.sha256()
         for chunk in index.chunks:
             digest.update(chunk.chunk_id.encode() + b"\x00" + chunk.text.encode("utf-8"))
@@ -141,6 +150,11 @@ class MedragAdapter:
             config.pop("effort")
         else:
             config["prompt_version"] = self._prompt_version
+        if self._embedding_model is None:
+            # Without an embedder the dense threshold does nothing (same reasoning as above).
+            config.pop("min_dense_similarity")
+        else:
+            config["embedding_model"] = self._embedding_model
         config["documents"], config["chunks"] = self._counts
         config["index_hash"] = self._index_hash
         return config

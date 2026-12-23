@@ -53,6 +53,9 @@ def test_a_run_stores_every_question_with_its_evidence(store, items, baseline_ru
     assert baseline_run["aggregates"]["n_errors"] == 0
     assert baseline_run["config"]["chunk_words"] == 160 and baseline_run["config"]["top_k"] == 6
     assert "model" not in baseline_run["config"]  # no model ran in extractive mode
+    # Without an embedder the dense threshold has no effect, so it is not shown as a setting.
+    assert "min_dense_similarity" not in baseline_run["config"]
+    assert "embedding_model" not in baseline_run["config"]
     first = next(row for row in rows if row["item_id"] == "sep-01")
     assert "Norepinephrine" in first["answer"]
     assert first["metrics"]["passed"] == 1.0 and first["metrics"]["first_gold_rank"] == 1.0
